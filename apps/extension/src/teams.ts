@@ -6,8 +6,9 @@
  *
  *   Teams page ──postMessage──▶ SharePoint frames: hello, play, pause, seek,
  *                                rate, blur, cues
+ *                                save (download the recording to this computer)
  *   SharePoint frame ──▶ Teams page: ready, video (player state), played,
- *                                cues (the transcript)
+ *                                cues (the transcript), save-progress, saved
  */
 
 import type { Cue } from '@md/core';
@@ -35,6 +36,7 @@ export type ToFrame =
   | { op: 'rate'; r: number }
   | { op: 'blur'; on: boolean }
   | { op: 'cues'; id: number; site: string; uniqueId: string }
+  | { op: 'save'; id: number; site: string; uniqueId: string; key: string; title: string }
   | { op: 'inline-attach'; entries: Entry[]; states: (LineState | null)[]; ratio: number; current: number }
   | { op: 'inline-detach' }
   | { op: 'inline-ratio'; r: number }
@@ -49,7 +51,7 @@ export interface LineSnapshot {
   i: number;
   typed: string;
   empty: boolean;
-  grade: { score: number; passed: boolean; wrong: number };
+  grade: { score: number; passed: boolean; wrong: number; missed?: string[] };
 }
 
 export type FromFrame =
@@ -57,6 +59,8 @@ export type FromFrame =
   | { op: 'video'; state: PlayerState }
   | { op: 'played'; id: number; error?: string }
   | { op: 'cues'; id: number; result: { cues: Cue[]; ids: string[]; label: string; streamUrl?: string } | null }
+  | { op: 'save-progress'; id: number; loaded: number; total: number }
+  | { op: 'saved'; id: number; type?: string; error?: string }
   | { op: 'inline-lines'; lines: LineSnapshot[] }
   | { op: 'inline-select'; i: number }
   | { op: 'inline-seek'; i: number }
@@ -261,6 +265,44 @@ export async function cuesFromTeams(): Promise<{ cues: Cue[]; ids: string[]; lab
   return got?.result ? { ...got.result, uniqueId: rec.uniqueId } : null;
 }
 
+const saveWaits = new Map<number, { progress(loaded: number, total: number): void; done(r: { type?: string; error?: string }): void }>();
+
+/**
+ * Download the recording on screen into the extension's storage on this
+ * computer, under `key`. The player's frame does it, on the viewer's sign-in.
+ */
+export function saveFromTeams(key: string, title: string, progress: (loaded: number, total: number) => void): Promise<{ type?: string; error?: string }> {
+  const rec = teamsRecording();
+  if (!rec) return Promise.resolve({ error: 'Open the meeting recording first.' });
+  const id = Math.floor(Math.random() * 1e9);
+  const player = teamsVideo();
+  const win = [...players].find(([, v]) => v === (player as unknown))?.[0];
+  return new Promise((resolve) => {
+    let quiet: ReturnType<typeof setTimeout>;
+    const finish = (r: { type?: string; error?: string }) => {
+      clearTimeout(quiet);
+      saveWaits.delete(id);
+      resolve(r);
+    };
+    // No word from the frame for a while: it is gone, or never had the recording.
+    const wait = () => {
+      clearTimeout(quiet);
+      quiet = setTimeout(() => finish({ error: 'The recording stopped downloading. Reload the Teams tab and try again.' }), 60_000);
+    };
+    saveWaits.set(id, {
+      progress: (loaded, total) => {
+        wait();
+        progress(loaded, total);
+      },
+      done: finish,
+    });
+    wait();
+    const msg: ToFrame = { op: 'save', id, ...rec, key, title };
+    if (win) win.postMessage({ [TAG]: msg }, '*');
+    else broadcast(msg);
+  });
+}
+
 /**
  * "Type in the transcript" on Recap: the blanks live in the transcript's
  * SharePoint frame (frame.ts runs InlineBlanks there). This stands in for
@@ -329,7 +371,7 @@ export class RemoteInline {
     return this.snaps.get(i)?.empty ?? true;
   }
 
-  grade(i: number): { score: number; passed: boolean; wrong: number } {
+  grade(i: number): { score: number; passed: boolean; wrong: number; missed?: string[] } {
     return this.snaps.get(i)?.grade ?? { score: 0, passed: false, wrong: 1 };
   }
 
@@ -388,6 +430,12 @@ export function startTeamsBridge(): void {
       case 'inline-check':
       case 'inline-key':
         remoteInline?.fromFrame(msg);
+        break;
+      case 'save-progress':
+        saveWaits.get(msg.id)?.progress(msg.loaded, msg.total);
+        break;
+      case 'saved':
+        saveWaits.get(msg.id)?.done({ type: msg.type, error: msg.error });
         break;
       case 'cues': {
         const done = cueWaits.get(msg.id);

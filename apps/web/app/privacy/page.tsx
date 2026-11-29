@@ -42,27 +42,29 @@ export default function Privacy() {
 
         <Section title="The browser extension">
           <p>
-            The extension runs only on the video pages it is built for: Loom share and embed pages, YouTube, Microsoft Teams
-            and Microsoft Stream on SharePoint, and on any other tab where you click its toolbar button. On those pages it
+            The extension runs only on the video pages it is built for: Loom share and embed pages, YouTube, TED talks,
+            Microsoft Teams and Microsoft Stream on SharePoint, and on any other tab where you click its toolbar button. On those pages it
             reads the video’s own transcript or captions, which your browser already has access to, and hides them so you can
             type them yourself.
           </p>
           <ul className="list-disc space-y-1.5 pl-5">
             <li>
               <span className="font-medium text-foreground">Stored on your device</span> (Chrome’s extension storage): your
-              answers and progress on each video, your settings (keys, skip time, panel size) and, if you connect it, a token
-              for your MeetingDictation account.
+              answers and progress on each video, your settings (keys, skip time, panel size), if you connect it, a token
+              for your MeetingDictation account and, when you press <i>Save offline</i> on a Teams recording, that
+              recording’s video file, so you can practise it later without the meeting.
             </li>
             <li>
               <span className="font-medium text-foreground">Sent to meetingdictation.com, only if you connect the extension to
               an account</span>: the title and address of the video you practise, the site it is on, your answers per
               sentence, scores, and how long you practised. This is what lets your progress and streak follow you across
-              devices.
+              devices. When you press <i>Save offline</i>, also that recording’s title, link and transcript, so it is
+              listed in your Recordings; its video stays on your device.
             </li>
             <li>
               <span className="font-medium text-foreground">Never collected</span>: the audio or video itself, your browsing
               history, pages other than the supported video pages, or anything on a page you did not open the extension on.
-              Transcripts are read from the page and stay in your browser.
+              Transcripts are read from the page and stay in your browser, unless you press <i>Save offline</i>.
             </li>
           </ul>
           <p>

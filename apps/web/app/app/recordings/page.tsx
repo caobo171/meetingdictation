@@ -1,8 +1,9 @@
-import { ChevronRightIcon, PlusIcon } from '@heroicons/react/24/outline';
+import { ChevronRightIcon, ComputerDesktopIcon, PlusIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 
 import { PageHeader } from '@/components/PageHeader';
 import { ProgressList } from '@/components/ProgressList';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { db } from '@/lib/db';
@@ -38,13 +39,21 @@ export default async function Recordings() {
         <Card className="overflow-hidden">
           <CardHeader>
             <CardTitle>Not started yet</CardTitle>
-            <CardDescription>Uploaded, waiting for your first sentence</CardDescription>
+            <CardDescription>Waiting for your first sentence</CardDescription>
           </CardHeader>
           <ul className="divide-y border-t">
             {fresh.map((r) => (
               <li key={r.id}>
                 <Link href={`/app/r/${r.id}`} className="group flex items-center justify-between gap-4 px-6 py-3.5 transition-colors hover:bg-muted/50">
-                  <span className="truncate text-sm font-medium">{r.title}</span>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="truncate text-sm font-medium">{r.title}</span>
+                    {r.sourceType === 'device' && (
+                      <Badge variant="secondary" title="Saved offline with the extension: the video is on the computer that saved it">
+                        <ComputerDesktopIcon className="size-3.5" />
+                        On your computer
+                      </Badge>
+                    )}
+                  </span>
                   <span className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
                     {r.segmentCount} sentences
                     <ChevronRightIcon className="size-4 transition-transform group-hover:translate-x-0.5" />

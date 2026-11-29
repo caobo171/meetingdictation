@@ -16,7 +16,7 @@ execFileSync(process.execPath, ['build.mjs'], { cwd: here, stdio: 'inherit', env
 const staging = mkdtempSync(path.join(tmpdir(), 'md-ext-'));
 const folder = path.join(staging, 'meetingdictation-extension');
 try {
-  for (const p of ['manifest.json', 'dist', 'icons']) cpSync(path.join(here, p), path.join(folder, p), { recursive: true });
+  for (const p of ['manifest.json', 'vault.html', 'dist', 'icons']) cpSync(path.join(here, p), path.join(folder, p), { recursive: true });
   mkdirSync(path.dirname(out), { recursive: true });
   rmSync(out, { force: true });
   execFileSync('python3', ['-m', 'zipfile', '-c', out, 'meetingdictation-extension'], { cwd: staging, stdio: 'inherit' });

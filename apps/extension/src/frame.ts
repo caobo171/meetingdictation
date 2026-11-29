@@ -2,11 +2,13 @@
  * Runs inside SharePoint frames (manifest: all_frames). It does something only
  * when the frame sits in a Teams page, where Recap puts the recording's player
  * and its transcript in SharePoint frames the Teams page cannot reach. Here it
- * plays and seeks the video, blurs the transcript, and reads the transcript
- * from Stream's API for the panel; see teams.ts for the other side.
+ * plays and seeks the video, blurs the transcript, reads the transcript
+ * from Stream's API for the panel, and downloads the recording to keep it on
+ * this computer; see teams.ts for the other side.
  */
 
 import { setBlur } from './blur';
+import { saveToDevice } from './device';
 import { InlineBlanks, type LineState } from './inline';
 import { loadKeys } from './keys';
 import { entryLines, hasOneTranscript, rememberEntries, renderedLines, scrollTowardEntry, type Entry } from './onetranscript';
@@ -84,6 +86,26 @@ async function answerCues(id: number, site: string, uniqueId: string): Promise<v
     result = null;
   }
   send({ op: 'cues', id, result });
+}
+
+/** Only one save at a time per frame; a second click while it runs is ignored. */
+let saving = false;
+
+async function answerSave(msg: Extract<ToFrame, { op: 'save' }>): Promise<void> {
+  if (new URL(msg.site).origin !== location.origin || saving) return;
+  // Broadcast to every frame when the player was unknown: only the one playing the recording answers.
+  if (!track()) return;
+  saving = true;
+  try {
+    const found = await itemFromUniqueId(msg.site, msg.uniqueId);
+    if (!found) throw new Error('This recording could not be found on SharePoint.');
+    const { type } = await saveToDevice(found.item, msg.key, msg.title, (loaded, total) => send({ op: 'save-progress', id: msg.id, loaded, total }));
+    send({ op: 'saved', id: msg.id, type });
+  } catch (err) {
+    send({ op: 'saved', id: msg.id, error: err instanceof Error ? err.message : String(err) });
+  } finally {
+    saving = false;
+  }
 }
 
 // ------------------------------------------------ typing in the transcript
@@ -210,6 +232,9 @@ function onMessage(e: MessageEvent): void {
       break;
     case 'cues':
       void answerCues(msg.id, msg.site, msg.uniqueId);
+      break;
+    case 'save':
+      void answerSave(msg);
       break;
     case 'play': {
       const v = track();

@@ -63,12 +63,36 @@ function unitsOf(word: string): string[] {
     .filter(Boolean);
 }
 
+/** A sound tag is at most this many words: "(Laughter)", "[Music]", "(Audience cheers)". */
+const SOUND_TAG_WORDS = 4;
+
+/**
+ * Which tokens sit inside a sound tag: what the captioner heard rather than
+ * what was said, in brackets (TED's "(Laughter)", YouTube's "[Music]"). They
+ * are shown, never asked for. A longer aside in brackets is speech.
+ */
+function soundTagged(tokens: string[]): boolean[] {
+  const out = tokens.map(() => false);
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (!/^[^\p{L}\p{N}]*[([]/u.test(tokens[i])) continue;
+    for (let j = i; j < Math.min(tokens.length, i + SOUND_TAG_WORDS); j += 1) {
+      if (/[)\]][^\p{L}\p{N}]*$/u.test(tokens[j])) {
+        out.fill(true, i, j + 1);
+        i = j;
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 export function tokenize(text: string): Token[] {
-  return (text || '')
+  const raws = (text || '')
     .replace(/[’‘]/g, "'")
     .split(/[\s—–/]+|(?<=\p{L})-(?=\p{L})/u)
-    .filter((w) => w.trim())
-    .map((raw) => ({ raw, units: unitsOf(raw) }));
+    .filter((w) => w.trim());
+  const sound = soundTagged(raws);
+  return raws.map((raw, i) => ({ raw, units: sound[i] ? [] : unitsOf(raw) }));
 }
 
 export type WordState = 'correct' | 'missing' | 'partial' | 'filler';
@@ -274,21 +298,59 @@ export interface BlankPart {
   /** The word to type; empty when the token is only punctuation. */
   word: string;
   post: string;
-  /** "uh", "um", "hi", "then"…: shown, never asked for. */
+  /** "uh", "um", "hi", "then"…, and the word that opens a sentence: shown, never asked for. */
   filler: boolean;
+  /** Shown because it opens a sentence (WELE's rule); `filler` is true too. */
+  given?: boolean;
+}
+
+/** A token that ends a sentence or holds a quote: the next word opens a sentence (WELE: "\n", ".", '"'). */
+const SENTENCE_BREAK = /[.\n"“”]/;
+
+/**
+ * As in WELE's full dictation (wele.web/src/utils/hint.ts), the word that opens each sentence is
+ * shown rather than blanked: the line's first word and the word after ".", a quote or a line
+ * break. Only that one word. A line with a single word to type keeps it as a blank, so there is
+ * always something to write.
+ */
+function giveSentenceOpeners(parts: BlankPart[]): BlankPart[] {
+  if (parts.filter((p) => p.word && !p.filler).length < 2) return parts;
+  let opens = true; // the line itself starts a sentence
+  for (const p of parts) {
+    if (SENTENCE_BREAK.test(p.pre)) opens = true;
+    if (p.word) {
+      if (opens && !p.filler) {
+        p.filler = true;
+        p.given = true;
+      }
+      opens = false;
+    }
+    if (SENTENCE_BREAK.test(p.post)) opens = true;
+  }
+  return parts;
 }
 
 /** Split a transcript line into blanks, one per spoken word, with its punctuation kept visible. */
 export function blankParts(text: string): BlankPart[] {
-  return (text || '')
+  return giveSentenceOpeners(blankTokens(text));
+}
+
+function blankTokens(text: string): BlankPart[] {
+  const toks = (text || '')
     .replace(/[’‘]/g, "'")
     .split(/\s+/)
-    .filter(Boolean)
-    .map((tok) => {
-      const m = tok.match(/^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}%]*)$/u)!;
-      const word = m[2];
-      return { pre: m[1], word, post: m[3], filler: !!word && (unitsOf(word).length === 0 || SHOWN_WORDS.has(normalizeWord(word))) };
-    });
+    .filter(Boolean);
+  const sound = soundTagged(toks);
+  return toks.map((tok, i) => {
+    const m = tok.match(/^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}%]*)$/u)!;
+    const word = m[2];
+    return {
+      pre: m[1],
+      word,
+      post: m[3],
+      filler: !!word && (sound[i] || unitsOf(word).length === 0 || SHOWN_WORDS.has(normalizeWord(word))),
+    };
+  });
 }
 
 /** Does one typed word count as this transcript word? Same rules as grade(). */
